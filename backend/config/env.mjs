@@ -30,8 +30,12 @@ function loadEnvWithoutPlaceholders(filePath) {
 loadEnvWithoutPlaceholders(path.join(rootDir, ".env"));
 loadEnvWithoutPlaceholders(path.join(rootDir, "backend", ".env"));
 
-const fallbackDevSecret = crypto.randomBytes(32).toString("hex");
 const isVercel = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+const serviceKey =
+  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
+const derivedSecret = serviceKey
+  ? crypto.createHmac("sha256", "bidvault-session-fallback").update(serviceKey).digest("hex")
+  : crypto.randomBytes(32).toString("hex");
 
 const origins = [
   process.env.FRONTEND_URL,
@@ -54,9 +58,10 @@ export const env = {
   allowedOrigins: [...new Set(origins)],
   supabaseUrl: process.env.SUPABASE_URL || "",
   supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || "",
-  supabaseServiceRoleKey:
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "",
-  sessionSecret: process.env.SESSION_SECRET || fallbackDevSecret,
+  supabaseServiceRoleKey: serviceKey,
+  sessionSecret: !isPlaceholder(process.env.SESSION_SECRET)
+    ? process.env.SESSION_SECRET
+    : derivedSecret,
   sessionTtlSeconds: Number(process.env.SESSION_TTL_SECONDS || 60 * 60 * 24 * 7),
 };
 
