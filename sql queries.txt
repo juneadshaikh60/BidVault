@@ -1,0 +1,1575 @@
+
+-- ============================================================
+-- PROJECT: BIDVAULT
+-- Multi-Auction Bidding & Transaction Management System
+-- DATABASE: ORACLE AI DATABASE
+-- SCHEMA: BIDVAULT
+-- ============================================================
+
+
+-- ============================================================
+-- SECTION 1: DATABASE CONNECTION VERIFICATION
+-- ============================================================
+
+-- Display the currently connected database user.
+SHOW USER;
+
+-- Display all tables available in the current schema.
+SELECT TABLE_NAME
+FROM USER_TABLES
+ORDER BY TABLE_NAME;
+
+-- Display the current database account information.
+SELECT USERNAME, ACCOUNT_STATUS
+FROM USER_USERS;
+
+
+-- ============================================================
+-- SECTION 2: DATABASE TABLE STRUCTURE
+-- ============================================================
+
+-- 2.1 USERS TABLE
+-- Stores registered users, including buyers and sellers.
+
+CREATE TABLE USERS (
+    USER_ID NUMBER GENERATED ALWAYS AS IDENTITY,
+    FULL_NAME VARCHAR2(100) NOT NULL,
+    EMAIL VARCHAR2(100) NOT NULL,
+    PHONE VARCHAR2(15),
+    PASSWORD_HASH VARCHAR2(255) NOT NULL,
+    REGISTRATION_DATE DATE DEFAULT SYSDATE,
+    USER_STATUS VARCHAR2(20) DEFAULT 'ACTIVE',
+
+    CONSTRAINT PK_USERS PRIMARY KEY (USER_ID),
+    CONSTRAINT UQ_USERS_EMAIL UNIQUE (EMAIL),
+    CONSTRAINT CHK_USERS_STATUS
+        CHECK (USER_STATUS IN ('ACTIVE', 'INACTIVE', 'BLOCKED'))
+);
+
+
+-- 2.2 CATEGORIES TABLE
+-- Stores categories under which products are classified.
+
+CREATE TABLE CATEGORIES (
+    CATEGORY_ID NUMBER GENERATED ALWAYS AS IDENTITY,
+    CATEGORY_NAME VARCHAR2(50) NOT NULL,
+    DESCRIPTION VARCHAR2(255),
+
+    CONSTRAINT PK_CATEGORIES PRIMARY KEY (CATEGORY_ID),
+    CONSTRAINT UQ_CATEGORY_NAME UNIQUE (CATEGORY_NAME)
+);
+
+
+-- 2.3 PRODUCTS TABLE
+-- Stores products listed by registered sellers.
+
+CREATE TABLE PRODUCTS (
+    PRODUCT_ID NUMBER GENERATED ALWAYS AS IDENTITY,
+    SELLER_ID NUMBER NOT NULL,
+    CATEGORY_ID NUMBER NOT NULL,
+    PRODUCT_NAME VARCHAR2(100) NOT NULL,
+    PRODUCT_DESCRIPTION VARCHAR2(500),
+    PRODUCT_CONDITION VARCHAR2(20) NOT NULL,
+    BASE_PRICE NUMBER(12,2) NOT NULL,
+    LISTING_DATE DATE DEFAULT SYSDATE,
+    PRODUCT_STATUS VARCHAR2(20) DEFAULT 'AVAILABLE',
+
+    CONSTRAINT PK_PRODUCTS PRIMARY KEY (PRODUCT_ID),
+
+    CONSTRAINT FK_PRODUCT_SELLER
+        FOREIGN KEY (SELLER_ID) REFERENCES USERS(USER_ID),
+
+    CONSTRAINT FK_PRODUCT_CATEGORY
+        FOREIGN KEY (CATEGORY_ID) REFERENCES CATEGORIES(CATEGORY_ID),
+
+    CONSTRAINT CHK_PRODUCT_CONDITION
+        CHECK (PRODUCT_CONDITION IN
+        ('NEW', 'LIKE_NEW', 'GOOD', 'FAIR', 'POOR')),
+
+    CONSTRAINT CHK_PRODUCT_PRICE
+        CHECK (BASE_PRICE > 0),
+
+    CONSTRAINT CHK_PRODUCT_STATUS
+        CHECK (PRODUCT_STATUS IN
+        ('AVAILABLE', 'IN_AUCTION', 'SOLD', 'REMOVED'))
+);
+
+
+-- 2.4 AUCTIONS TABLE
+-- Stores auction details, prices, duration and current status.
+
+CREATE TABLE AUCTIONS (
+    AUCTION_ID NUMBER GENERATED ALWAYS AS IDENTITY,
+    PRODUCT_ID NUMBER NOT NULL,
+    START_TIME TIMESTAMP NOT NULL,
+    END_TIME TIMESTAMP NOT NULL,
+    STARTING_PRICE NUMBER(12,2) NOT NULL,
+    CURRENT_HIGHEST_BID NUMBER(12,2),
+    AUCTION_STATUS VARCHAR2(20) DEFAULT 'SCHEDULED',
+    CREATED_AT TIMESTAMP DEFAULT SYSTIMESTAMP,
+
+    CONSTRAINT PK_AUCTIONS PRIMARY KEY (AUCTION_ID),
+
+    CONSTRAINT FK_AUCTION_PRODUCT
+        FOREIGN KEY (PRODUCT_ID) REFERENCES PRODUCTS(PRODUCT_ID),
+
+    CONSTRAINT UQ_AUCTION_PRODUCT UNIQUE (PRODUCT_ID),
+
+    CONSTRAINT CHK_AUCTION_PRICE
+        CHECK (STARTING_PRICE > 0),
+
+    CONSTRAINT CHK_HIGHEST_BID
+        CHECK (CURRENT_HIGHEST_BID IS NULL
+        OR CURRENT_HIGHEST_BID >= STARTING_PRICE),
+
+    CONSTRAINT CHK_AUCTION_TIME
+        CHECK (END_TIME > START_TIME),
+
+    CONSTRAINT CHK_AUCTION_STATUS
+        CHECK (AUCTION_STATUS IN
+        ('SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED'))
+);
+
+
+-- 2.5 BIDS TABLE
+-- Records bids submitted by users in different auctions.
+
+CREATE TABLE BIDS (
+    BID_ID NUMBER GENERATED ALWAYS AS IDENTITY,
+    AUCTION_ID NUMBER NOT NULL,
+    BIDDER_ID NUMBER NOT NULL,
+    BID_AMOUNT NUMBER(12,2) NOT NULL,
+    BID_TIME TIMESTAMP DEFAULT SYSTIMESTAMP,
+    BID_STATUS VARCHAR2(20) DEFAULT 'ACCEPTED',
+
+    CONSTRAINT PK_BIDS PRIMARY KEY (BID_ID),
+
+    CONSTRAINT FK_BID_AUCTION
+        FOREIGN KEY (AUCTION_ID) REFERENCES AUCTIONS(AUCTION_ID),
+
+    CONSTRAINT FK_BID_BIDDER
+        FOREIGN KEY (BIDDER_ID) REFERENCES USERS(USER_ID),
+
+    CONSTRAINT CHK_BID_AMOUNT
+        CHECK (BID_AMOUNT > 0),
+
+    CONSTRAINT CHK_BID_STATUS
+        CHECK (BID_STATUS IN
+        ('ACCEPTED', 'REJECTED', 'OUTBID', 'WINNING'))
+);
+
+
+-- 2.6 PAYMENTS TABLE
+-- Stores payment information for winning bidders.
+
+CREATE TABLE PAYMENTS (
+    PAYMENT_ID NUMBER GENERATED ALWAYS AS IDENTITY,
+    AUCTION_ID NUMBER NOT NULL,
+    PAYER_ID NUMBER NOT NULL,
+    AMOUNT NUMBER(12,2) NOT NULL,
+    PAYMENT_DATE TIMESTAMP DEFAULT SYSTIMESTAMP,
+    PAYMENT_METHOD VARCHAR2(30) NOT NULL,
+    PAYMENT_STATUS VARCHAR2(20) DEFAULT 'PENDING',
+    TRANSACTION_REFERENCE VARCHAR2(100),
+
+    CONSTRAINT PK_PAYMENTS PRIMARY KEY (PAYMENT_ID),
+
+    CONSTRAINT FK_PAYMENT_AUCTION
+        FOREIGN KEY (AUCTION_ID) REFERENCES AUCTIONS(AUCTION_ID),
+
+    CONSTRAINT FK_PAYMENT_PAYER
+        FOREIGN KEY (PAYER_ID) REFERENCES USERS(USER_ID),
+
+    CONSTRAINT CHK_PAYMENT_AMOUNT
+        CHECK (AMOUNT > 0),
+
+    CONSTRAINT CHK_PAYMENT_METHOD
+        CHECK (PAYMENT_METHOD IN
+        ('UPI', 'CARD', 'NET_BANKING', 'BANK_TRANSFER')),
+
+    CONSTRAINT CHK_PAYMENT_STATUS
+        CHECK (PAYMENT_STATUS IN
+        ('PENDING', 'SUCCESS', 'FAILED', 'REFUNDED')),
+
+    CONSTRAINT UQ_PAYMENT_REFERENCE
+        UNIQUE (TRANSACTION_REFERENCE)
+);
+
+
+-- 2.7 TRANSACTIONS TABLE
+-- Stores completed transactions between buyers and sellers.
+
+CREATE TABLE TRANSACTIONS (
+    TRANSACTION_ID NUMBER GENERATED ALWAYS AS IDENTITY,
+    AUCTION_ID NUMBER NOT NULL,
+    BUYER_ID NUMBER NOT NULL,
+    SELLER_ID NUMBER NOT NULL,
+    PAYMENT_ID NUMBER NOT NULL,
+    FINAL_AMOUNT NUMBER(12,2) NOT NULL,
+    TRANSACTION_DATE TIMESTAMP DEFAULT SYSTIMESTAMP,
+    TRANSACTION_STATUS VARCHAR2(20) DEFAULT 'COMPLETED',
+
+    CONSTRAINT PK_TRANSACTIONS PRIMARY KEY (TRANSACTION_ID),
+
+    CONSTRAINT FK_TRANSACTION_AUCTION
+        FOREIGN KEY (AUCTION_ID) REFERENCES AUCTIONS(AUCTION_ID),
+
+    CONSTRAINT FK_TRANSACTION_BUYER
+        FOREIGN KEY (BUYER_ID) REFERENCES USERS(USER_ID),
+
+    CONSTRAINT FK_TRANSACTION_SELLER
+        FOREIGN KEY (SELLER_ID) REFERENCES USERS(USER_ID),
+
+    CONSTRAINT FK_TRANSACTION_PAYMENT
+        FOREIGN KEY (PAYMENT_ID) REFERENCES PAYMENTS(PAYMENT_ID),
+
+    CONSTRAINT UQ_TRANSACTION_AUCTION UNIQUE (AUCTION_ID),
+    CONSTRAINT UQ_TRANSACTION_PAYMENT UNIQUE (PAYMENT_ID),
+
+    CONSTRAINT CHK_TRANSACTION_AMOUNT
+        CHECK (FINAL_AMOUNT > 0),
+
+    CONSTRAINT CHK_TRANSACTION_STATUS
+        CHECK (TRANSACTION_STATUS IN
+        ('COMPLETED', 'PENDING', 'CANCELLED'))
+);
+
+
+-- 2.8 AUCTION_STATUS_HISTORY TABLE
+-- Maintains an audit history of auction status changes.
+
+CREATE TABLE AUCTION_STATUS_HISTORY (
+    HISTORY_ID NUMBER GENERATED ALWAYS AS IDENTITY,
+    AUCTION_ID NUMBER NOT NULL,
+    OLD_STATUS VARCHAR2(20),
+    NEW_STATUS VARCHAR2(20) NOT NULL,
+    CHANGED_AT TIMESTAMP DEFAULT SYSTIMESTAMP,
+    CHANGED_BY VARCHAR2(100),
+
+    CONSTRAINT PK_AUCTION_HISTORY PRIMARY KEY (HISTORY_ID),
+
+    CONSTRAINT FK_HISTORY_AUCTION
+        FOREIGN KEY (AUCTION_ID) REFERENCES AUCTIONS(AUCTION_ID),
+
+    CONSTRAINT CHK_OLD_STATUS
+        CHECK (OLD_STATUS IS NULL OR
+        OLD_STATUS IN ('SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED')),
+
+    CONSTRAINT CHK_NEW_STATUS
+        CHECK (NEW_STATUS IN
+        ('SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED'))
+);
+
+
+-- ============================================================
+-- SECTION 3: SAMPLE DATA VERIFICATION
+-- ============================================================
+
+-- Display registered users.
+SELECT * FROM USERS ORDER BY USER_ID;
+
+-- Display available product categories.
+SELECT * FROM CATEGORIES ORDER BY CATEGORY_ID;
+
+-- Display listed products.
+SELECT * FROM PRODUCTS ORDER BY PRODUCT_ID;
+
+-- Display all auction details.
+SELECT * FROM AUCTIONS ORDER BY AUCTION_ID;
+
+-- Display all bids.
+SELECT * FROM BIDS ORDER BY BID_ID;
+
+
+-- ============================================================
+-- SECTION 4: CONSTRAINT VERIFICATION
+-- ============================================================
+
+-- Display primary key and foreign key constraints.
+SELECT TABLE_NAME, CONSTRAINT_NAME,
+       CONSTRAINT_TYPE, STATUS
+FROM USER_CONSTRAINTS
+WHERE CONSTRAINT_TYPE IN ('P', 'R')
+ORDER BY TABLE_NAME, CONSTRAINT_TYPE;
+
+-- Display unique and check constraints.
+SELECT TABLE_NAME, CONSTRAINT_NAME,
+       CONSTRAINT_TYPE, STATUS
+FROM USER_CONSTRAINTS
+WHERE CONSTRAINT_TYPE IN ('U', 'C')
+ORDER BY TABLE_NAME, CONSTRAINT_TYPE;
+
+
+-- ============================================================
+-- SECTION 5: DATABASE RECORD COUNT
+-- ============================================================
+
+-- Displays the total number of records in each project table.
+
+SELECT 'USERS' AS TABLE_NAME, COUNT(*) AS TOTAL_RECORDS
+FROM USERS
+UNION ALL
+SELECT 'CATEGORIES', COUNT(*) FROM CATEGORIES
+UNION ALL
+SELECT 'PRODUCTS', COUNT(*) FROM PRODUCTS
+UNION ALL
+SELECT 'AUCTIONS', COUNT(*) FROM AUCTIONS
+UNION ALL
+SELECT 'BIDS', COUNT(*) FROM BIDS
+UNION ALL
+SELECT 'PAYMENTS', COUNT(*) FROM PAYMENTS
+UNION ALL
+SELECT 'TRANSACTIONS', COUNT(*) FROM TRANSACTIONS
+UNION ALL
+SELECT 'AUCTION_STATUS_HISTORY', COUNT(*)
+FROM AUCTION_STATUS_HISTORY
+ORDER BY TABLE_NAME;
+
+
+-- ============================================================
+-- SECTION 6: PL/SQL PROCEDURE – PLACE_BID
+-- ============================================================
+
+-- Validates a bid, locks the auction, prevents seller self-bidding,
+-- updates the previous winning bid and records the new highest bid.
+
+CREATE OR REPLACE PROCEDURE PLACE_BID
+(
+    P_AUCTION_ID IN NUMBER,
+    P_BIDDER_ID IN NUMBER,
+    P_BID_AMOUNT IN NUMBER
+)
+AS
+    V_STATUS AUCTIONS.AUCTION_STATUS%TYPE;
+    V_START_TIME AUCTIONS.START_TIME%TYPE;
+    V_END_TIME AUCTIONS.END_TIME%TYPE;
+    V_STARTING_PRICE AUCTIONS.STARTING_PRICE%TYPE;
+    V_CURRENT_BID AUCTIONS.CURRENT_HIGHEST_BID%TYPE;
+    V_SELLER_ID PRODUCTS.SELLER_ID%TYPE;
+
+BEGIN
+    SAVEPOINT BID_START;
+
+    SELECT A.AUCTION_STATUS,
+           A.START_TIME,
+           A.END_TIME,
+           A.STARTING_PRICE,
+           A.CURRENT_HIGHEST_BID,
+           P.SELLER_ID
+    INTO V_STATUS,
+         V_START_TIME,
+         V_END_TIME,
+         V_STARTING_PRICE,
+         V_CURRENT_BID,
+         V_SELLER_ID
+    FROM AUCTIONS A
+    JOIN PRODUCTS P
+      ON A.PRODUCT_ID = P.PRODUCT_ID
+    WHERE A.AUCTION_ID = P_AUCTION_ID
+    FOR UPDATE OF A.AUCTION_STATUS;
+
+    IF V_STATUS <> 'ACTIVE' THEN
+        RAISE_APPLICATION_ERROR(-20001, 'Auction is not ACTIVE.');
+    END IF;
+
+    IF SYSTIMESTAMP < V_START_TIME
+       OR SYSTIMESTAMP > V_END_TIME THEN
+        RAISE_APPLICATION_ERROR(-20002,
+        'Auction is outside its bidding period.');
+    END IF;
+
+    IF V_SELLER_ID = P_BIDDER_ID THEN
+        RAISE_APPLICATION_ERROR(-20003,
+        'Seller cannot bid on own product.');
+    END IF;
+
+    IF P_BID_AMOUNT <= NVL(V_CURRENT_BID, V_STARTING_PRICE) THEN
+        RAISE_APPLICATION_ERROR(-20004,
+        'Bid must exceed the current highest bid.');
+    END IF;
+
+    UPDATE BIDS
+    SET BID_STATUS = 'OUTBID'
+    WHERE AUCTION_ID = P_AUCTION_ID
+      AND BID_STATUS = 'WINNING';
+
+    INSERT INTO BIDS
+    (AUCTION_ID, BIDDER_ID, BID_AMOUNT, BID_TIME, BID_STATUS)
+    VALUES
+    (P_AUCTION_ID, P_BIDDER_ID, P_BID_AMOUNT,
+     SYSTIMESTAMP, 'WINNING');
+
+    UPDATE AUCTIONS
+    SET CURRENT_HIGHEST_BID = P_BID_AMOUNT
+    WHERE AUCTION_ID = P_AUCTION_ID;
+
+    DBMS_OUTPUT.PUT_LINE('Bid successfully placed.');
+
+EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+        ROLLBACK TO BID_START;
+        RAISE_APPLICATION_ERROR(-20005, 'Auction ID does not exist.');
+
+    WHEN OTHERS THEN
+        ROLLBACK TO BID_START;
+        RAISE;
+END;
+/
+
+-- Verify PLACE_BID procedure compilation.
+SELECT OBJECT_NAME, OBJECT_TYPE, STATUS
+FROM USER_OBJECTS
+WHERE OBJECT_NAME = 'PLACE_BID';
+
+-- Display any compilation errors.
+SHOW ERRORS PROCEDURE PLACE_BID;
+
+
+-- ============================================================
+-- SECTION 7: AUCTION STATUS MANAGEMENT
+-- ============================================================
+
+-- Automatically updates auction statuses according to start
+-- and end timestamps and records every change in history.
+
+CREATE OR REPLACE PROCEDURE REFRESH_AUCTION_STATUSES
+AS
+    V_NEW_STATUS AUCTIONS.AUCTION_STATUS%TYPE;
+    V_NOW TIMESTAMP := SYSTIMESTAMP;
+
+BEGIN
+    FOR A IN (
+        SELECT AUCTION_ID, AUCTION_STATUS, START_TIME, END_TIME
+        FROM AUCTIONS
+        WHERE AUCTION_STATUS IN ('SCHEDULED', 'ACTIVE')
+        FOR UPDATE
+    )
+    LOOP
+        IF A.END_TIME <= V_NOW THEN
+            V_NEW_STATUS := 'COMPLETED';
+
+        ELSIF A.START_TIME <= V_NOW THEN
+            V_NEW_STATUS := 'ACTIVE';
+
+        ELSE
+            V_NEW_STATUS := 'SCHEDULED';
+        END IF;
+
+        IF A.AUCTION_STATUS <> V_NEW_STATUS THEN
+
+            UPDATE AUCTIONS
+            SET AUCTION_STATUS = V_NEW_STATUS
+            WHERE AUCTION_ID = A.AUCTION_ID;
+
+            INSERT INTO AUCTION_STATUS_HISTORY
+            (AUCTION_ID, OLD_STATUS, NEW_STATUS,
+             CHANGED_AT, CHANGED_BY)
+            VALUES
+            (A.AUCTION_ID, A.AUCTION_STATUS, V_NEW_STATUS,
+             SYSTIMESTAMP, USER);
+
+            DBMS_OUTPUT.PUT_LINE(
+                'Auction ' || A.AUCTION_ID ||
+                ': ' || A.AUCTION_STATUS ||
+                ' -> ' || V_NEW_STATUS
+            );
+        END IF;
+    END LOOP;
+END;
+/
+
+-- Verify auction status procedure compilation.
+SELECT OBJECT_NAME, OBJECT_TYPE, STATUS
+FROM USER_OBJECTS
+WHERE OBJECT_NAME = 'REFRESH_AUCTION_STATUSES';
+
+-- Enable PL/SQL output.
+SET SERVEROUTPUT ON;
+
+-- Execute automatic auction status management.
+BEGIN
+    REFRESH_AUCTION_STATUSES;
+END;
+/
+
+-- Display updated auction statuses.
+SELECT AUCTION_ID, AUCTION_STATUS
+FROM AUCTIONS
+ORDER BY AUCTION_ID;
+
+-- Display auction status change history.
+SELECT *
+FROM AUCTION_STATUS_HISTORY
+ORDER BY HISTORY_ID;
+
+-- Save auction status and history changes.
+COMMIT;
+
+
+-- ============================================================
+-- SECTION 8: WINNER IDENTIFICATION
+-- ============================================================
+
+-- Identifies the winning bidder for every completed auction
+-- by joining AUCTIONS, PRODUCTS, BIDS and USERS.
+
+SELECT
+    A.AUCTION_ID,
+    P.PRODUCT_NAME,
+    U.FULL_NAME AS WINNER_NAME,
+    B.BID_AMOUNT AS WINNING_AMOUNT,
+    B.BID_TIME,
+    A.AUCTION_STATUS
+FROM AUCTIONS A
+JOIN PRODUCTS P
+    ON A.PRODUCT_ID = P.PRODUCT_ID
+JOIN BIDS B
+    ON A.AUCTION_ID = B.AUCTION_ID
+JOIN USERS U
+    ON B.BIDDER_ID = U.USER_ID
+WHERE A.AUCTION_STATUS = 'COMPLETED'
+  AND B.BID_STATUS = 'WINNING'
+ORDER BY A.AUCTION_ID;
+
+
+-- ============================================================
+-- END OF CURRENT IMPLEMENTATION
+-- NEXT MODULE: PAYMENT AND TRANSACTION MANAGEMENT
+-- ============================================================
+
+
+-- ============================================================
+-- SECTION 9: PAYMENT AND TRANSACTION MANAGEMENT
+-- ============================================================
+
+-- 9.1 Display the structure of the PAYMENTS table.
+DESC PAYMENTS;
+
+-- 9.2 Display the structure of the TRANSACTIONS table.
+DESC TRANSACTIONS;
+
+-- 9.3 Verify all constraints applied to the PAYMENTS table.
+SELECT
+    CONSTRAINT_NAME,
+    CONSTRAINT_TYPE,
+    SEARCH_CONDITION,
+    STATUS
+FROM USER_CONSTRAINTS
+WHERE TABLE_NAME = 'PAYMENTS'
+ORDER BY CONSTRAINT_TYPE;
+
+-- 9.4 Verify all constraints applied to the TRANSACTIONS table.
+SELECT
+    CONSTRAINT_NAME,
+    CONSTRAINT_TYPE,
+    SEARCH_CONDITION,
+    STATUS
+FROM USER_CONSTRAINTS
+WHERE TABLE_NAME = 'TRANSACTIONS'
+ORDER BY CONSTRAINT_TYPE;
+
+-- 9.5 Display completed auctions and their winning bidders.
+SELECT
+    A.AUCTION_ID,
+    P.PRODUCT_NAME,
+    U.FULL_NAME AS WINNER_NAME,
+    B.BID_AMOUNT AS WINNING_AMOUNT,
+    P.SELLER_ID
+FROM AUCTIONS A
+JOIN PRODUCTS P
+    ON A.PRODUCT_ID = P.PRODUCT_ID
+JOIN BIDS B
+    ON A.AUCTION_ID = B.AUCTION_ID
+JOIN USERS U
+    ON B.BIDDER_ID = U.USER_ID
+WHERE A.AUCTION_STATUS = 'COMPLETED'
+  AND B.BID_STATUS = 'WINNING'
+ORDER BY A.AUCTION_ID;
+
+-- 9.6 Check existing payment records.
+SELECT *
+FROM PAYMENTS
+ORDER BY PAYMENT_ID;
+
+-- 9.7 Check existing transaction records.
+SELECT *
+FROM TRANSACTIONS
+ORDER BY TRANSACTION_ID;
+
+-- 9.8 Check the current status of products.
+SELECT
+    PRODUCT_ID,
+    PRODUCT_NAME,
+    PRODUCT_STATUS
+FROM PRODUCTS
+ORDER BY PRODUCT_ID;
+
+
+-- ============================================================
+-- SECTION 10: TRANSACTION CONSTRAINT VERIFICATION
+-- ============================================================
+
+-- Display all constraints defined on the TRANSACTIONS table.
+
+SELECT
+    CONSTRAINT_NAME,
+    CONSTRAINT_TYPE,
+    SEARCH_CONDITION,
+    STATUS
+FROM USER_CONSTRAINTS
+WHERE TABLE_NAME = 'TRANSACTIONS'
+ORDER BY CONSTRAINT_TYPE, CONSTRAINT_NAME;
+
+-- Verify whether payment and transaction IDs are
+-- automatically generated identity columns.
+
+SELECT
+    TABLE_NAME,
+    COLUMN_NAME,
+    GENERATION_TYPE
+FROM USER_TAB_IDENTITY_COLS
+WHERE TABLE_NAME IN ('PAYMENTS', 'TRANSACTIONS')
+ORDER BY TABLE_NAME;
+
+
+-- ============================================================
+-- SECTION 11: PAYMENT AND TRANSACTION PROCESSING
+-- ============================================================
+
+-- Processes payment for a completed auction.
+-- Identifies the winning bidder and product seller.
+-- Prevents duplicate successful payments.
+-- Creates a transaction and marks the product as SOLD.
+
+CREATE OR REPLACE PROCEDURE PROCESS_AUCTION_PAYMENT
+(
+    P_AUCTION_ID IN NUMBER,
+    P_PAYMENT_METHOD IN VARCHAR2,
+    P_TRANSACTION_REFERENCE IN VARCHAR2
+)
+AS
+    V_BUYER_ID NUMBER;
+    V_SELLER_ID NUMBER;
+    V_WINNING_AMOUNT NUMBER(12,2);
+    V_PRODUCT_ID NUMBER;
+    V_AUCTION_STATUS VARCHAR2(20);
+    V_PAYMENT_ID NUMBER;
+    V_PAYMENT_COUNT NUMBER;
+
+BEGIN
+    SAVEPOINT PAYMENT_START;
+
+    -- Retrieve auction, product, seller and winning bidder details.
+    SELECT
+        A.AUCTION_STATUS,
+        A.PRODUCT_ID,
+        P.SELLER_ID,
+        B.BIDDER_ID,
+        B.BID_AMOUNT
+    INTO
+        V_AUCTION_STATUS,
+        V_PRODUCT_ID,
+        V_SELLER_ID,
+        V_BUYER_ID,
+        V_WINNING_AMOUNT
+    FROM AUCTIONS A
+    JOIN PRODUCTS P
+        ON A.PRODUCT_ID = P.PRODUCT_ID
+    JOIN BIDS B
+        ON A.AUCTION_ID = B.AUCTION_ID
+    WHERE A.AUCTION_ID = P_AUCTION_ID
+      AND B.BID_STATUS = 'WINNING'
+    FOR UPDATE OF A.AUCTION_STATUS;
+
+    -- Verify that the auction is completed.
+    IF V_AUCTION_STATUS <> 'COMPLETED' THEN
+        RAISE_APPLICATION_ERROR(
+            -20101, 'Auction is not completed.'
+        );
+    END IF;
+
+    -- Count existing successful payments for this auction.
+    SELECT COUNT(*)
+    INTO V_PAYMENT_COUNT
+    FROM PAYMENTS
+    WHERE AUCTION_ID = P_AUCTION_ID
+      AND PAYMENT_STATUS = 'SUCCESS';
+
+    -- Prevent duplicate successful payments.
+    IF V_PAYMENT_COUNT > 0 THEN
+        RAISE_APPLICATION_ERROR(
+            -20102, 'Successful payment already exists.'
+        );
+    END IF;
+
+    -- Insert successful payment details.
+    INSERT INTO PAYMENTS
+    (
+        AUCTION_ID,
+        PAYER_ID,
+        AMOUNT,
+        PAYMENT_DATE,
+        PAYMENT_METHOD,
+        PAYMENT_STATUS,
+        TRANSACTION_REFERENCE
+    )
+    VALUES
+    (
+        P_AUCTION_ID,
+        V_BUYER_ID,
+        V_WINNING_AMOUNT,
+        SYSTIMESTAMP,
+        UPPER(P_PAYMENT_METHOD),
+        'SUCCESS',
+        P_TRANSACTION_REFERENCE
+    )
+    RETURNING PAYMENT_ID INTO V_PAYMENT_ID;
+
+    -- Create the corresponding transaction record.
+    INSERT INTO TRANSACTIONS
+    (
+        AUCTION_ID,
+        BUYER_ID,
+        SELLER_ID,
+        PAYMENT_ID,
+        FINAL_AMOUNT,
+        TRANSACTION_DATE,
+        TRANSACTION_STATUS
+    )
+    VALUES
+    (
+        P_AUCTION_ID,
+        V_BUYER_ID,
+        V_SELLER_ID,
+        V_PAYMENT_ID,
+        V_WINNING_AMOUNT,
+        SYSTIMESTAMP,
+        'COMPLETED'
+    );
+
+    -- Mark the auction product as sold.
+    UPDATE PRODUCTS
+    SET PRODUCT_STATUS = 'SOLD'
+    WHERE PRODUCT_ID = V_PRODUCT_ID;
+
+    DBMS_OUTPUT.PUT_LINE(
+        'Payment and transaction processed successfully.'
+    );
+
+EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+        ROLLBACK TO PAYMENT_START;
+        RAISE_APPLICATION_ERROR(
+            -20103, 'Auction or winning bid not found.'
+        );
+
+    WHEN OTHERS THEN
+        ROLLBACK TO PAYMENT_START;
+        RAISE;
+END;
+/
+
+
+-- ============================================================
+-- SECTION 12: EXECUTING PAYMENT PROCESSING
+-- ============================================================
+
+-- Enable output messages from PL/SQL procedures.
+SET SERVEROUTPUT ON;
+
+-- Process payment for the winning bidder of Auction 1.
+BEGIN
+    PROCESS_AUCTION_PAYMENT(
+        1, 'UPI', 'BV-AUC1-PAY001'
+    );
+END;
+/
+
+-- Process payment for the winning bidder of Auction 2.
+BEGIN
+    PROCESS_AUCTION_PAYMENT(
+        2, 'CARD', 'BV-AUC2-PAY002'
+    );
+END;
+/
+
+-- Process payment for the winning bidder of Auction 4.
+BEGIN
+    PROCESS_AUCTION_PAYMENT(
+        4, 'NET_BANKING', 'BV-AUC4-PAY003'
+    );
+END;
+/
+
+-- Save all payment and transaction records.
+COMMIT;
+
+
+-- ============================================================
+-- SECTION 13: PAYMENT AND TRANSACTION VERIFICATION
+-- ============================================================
+
+-- Display all payment records with buyer details.
+SELECT
+    P.PAYMENT_ID,
+    P.AUCTION_ID,
+    U.FULL_NAME AS BUYER_NAME,
+    P.AMOUNT,
+    P.PAYMENT_METHOD,
+    P.PAYMENT_STATUS,
+    P.TRANSACTION_REFERENCE,
+    P.PAYMENT_DATE
+FROM PAYMENTS P
+JOIN USERS U
+    ON P.PAYER_ID = U.USER_ID
+ORDER BY P.PAYMENT_ID;
+
+
+-- Display transaction details with buyer and seller names.
+SELECT
+    T.TRANSACTION_ID,
+    T.AUCTION_ID,
+    B.FULL_NAME AS BUYER_NAME,
+    S.FULL_NAME AS SELLER_NAME,
+    T.FINAL_AMOUNT,
+    T.TRANSACTION_STATUS,
+    T.TRANSACTION_DATE
+FROM TRANSACTIONS T
+JOIN USERS B
+    ON T.BUYER_ID = B.USER_ID
+JOIN USERS S
+    ON T.SELLER_ID = S.USER_ID
+ORDER BY T.TRANSACTION_ID;
+
+
+-- Verify product status after successful payments.
+SELECT
+    PRODUCT_ID,
+    PRODUCT_NAME,
+    PRODUCT_STATUS
+FROM PRODUCTS
+ORDER BY PRODUCT_ID;
+
+
+-- Calculate the total number and value of successful payments.
+SELECT
+    COUNT(*) AS TOTAL_PAYMENTS,
+    SUM(AMOUNT) AS TOTAL_PAYMENT_AMOUNT
+FROM PAYMENTS
+WHERE PAYMENT_STATUS = 'SUCCESS';
+
+
+-- Display the complete auction transaction summary.
+SELECT
+    A.AUCTION_ID,
+    P.PRODUCT_NAME,
+    B.FULL_NAME AS WINNER_NAME,
+    T.FINAL_AMOUNT,
+    PM.PAYMENT_STATUS,
+    T.TRANSACTION_STATUS
+FROM AUCTIONS A
+JOIN PRODUCTS P
+    ON A.PRODUCT_ID = P.PRODUCT_ID
+JOIN TRANSACTIONS T
+    ON A.AUCTION_ID = T.AUCTION_ID
+JOIN USERS B
+    ON T.BUYER_ID = B.USER_ID
+JOIN PAYMENTS PM
+    ON T.PAYMENT_ID = PM.PAYMENT_ID
+ORDER BY A.AUCTION_ID;
+
+
+-- ============================================================
+-- SECTION 14: VIEWS AND REPORT GENERATION
+-- ============================================================
+
+
+-- 14.1 ACTIVE AUCTION VIEW
+-- Displays all currently active auctions and their products.
+
+CREATE OR REPLACE VIEW VW_ACTIVE_AUCTIONS AS
+SELECT
+    A.AUCTION_ID,
+    P.PRODUCT_NAME,
+    A.STARTING_PRICE,
+    A.CURRENT_HIGHEST_BID,
+    A.START_TIME,
+    A.END_TIME,
+    A.AUCTION_STATUS
+FROM AUCTIONS A
+JOIN PRODUCTS P
+    ON A.PRODUCT_ID = P.PRODUCT_ID
+WHERE A.AUCTION_STATUS = 'ACTIVE';
+
+-- Display active auctions.
+SELECT * FROM VW_ACTIVE_AUCTIONS;
+
+
+-- 14.2 HIGHEST BIDDER VIEW
+-- Displays the current winning bidder for each auction.
+
+CREATE OR REPLACE VIEW VW_HIGHEST_BIDDERS AS
+SELECT
+    A.AUCTION_ID,
+    P.PRODUCT_NAME,
+    U.FULL_NAME AS BIDDER_NAME,
+    B.BID_AMOUNT,
+    B.BID_TIME,
+    B.BID_STATUS
+FROM AUCTIONS A
+JOIN PRODUCTS P
+    ON A.PRODUCT_ID = P.PRODUCT_ID
+JOIN BIDS B
+    ON A.AUCTION_ID = B.AUCTION_ID
+JOIN USERS U
+    ON B.BIDDER_ID = U.USER_ID
+WHERE B.BID_STATUS = 'WINNING';
+
+-- Display highest bidder details.
+SELECT * FROM VW_HIGHEST_BIDDERS;
+
+
+-- 14.3 COMPLETED AUCTION VIEW
+-- Displays completed auctions along with their winning bidders.
+
+CREATE OR REPLACE VIEW VW_COMPLETED_AUCTIONS AS
+SELECT
+    A.AUCTION_ID,
+    P.PRODUCT_NAME,
+    U.FULL_NAME AS WINNER_NAME,
+    B.BID_AMOUNT AS WINNING_AMOUNT,
+    A.END_TIME
+FROM AUCTIONS A
+JOIN PRODUCTS P
+    ON A.PRODUCT_ID = P.PRODUCT_ID
+JOIN BIDS B
+    ON A.AUCTION_ID = B.AUCTION_ID
+JOIN USERS U
+    ON B.BIDDER_ID = U.USER_ID
+WHERE A.AUCTION_STATUS = 'COMPLETED'
+AND B.BID_STATUS = 'WINNING';
+
+-- Display completed auction details.
+SELECT * FROM VW_COMPLETED_AUCTIONS;
+
+
+-- 14.4 SELLER-WISE PRODUCT REPORT
+-- Displays products and auction status for each seller.
+
+CREATE OR REPLACE VIEW VW_SELLER_PRODUCTS AS
+SELECT
+    U.USER_ID AS SELLER_ID,
+    U.FULL_NAME AS SELLER_NAME,
+    P.PRODUCT_ID,
+    P.PRODUCT_NAME,
+    P.BASE_PRICE,
+    P.PRODUCT_STATUS
+FROM USERS U
+JOIN PRODUCTS P
+    ON U.USER_ID = P.SELLER_ID;
+
+-- Display seller-wise product information.
+SELECT * FROM VW_SELLER_PRODUCTS;
+
+
+-- 14.5 REVENUE SUMMARY VIEW
+-- Calculates successful payment count and total revenue.
+
+CREATE OR REPLACE VIEW VW_REVENUE_SUMMARY AS
+SELECT
+    COUNT(*) AS TOTAL_SUCCESSFUL_PAYMENTS,
+    NVL(SUM(AMOUNT), 0) AS TOTAL_REVENUE
+FROM PAYMENTS
+WHERE PAYMENT_STATUS = 'SUCCESS';
+
+-- Display total revenue.
+SELECT * FROM VW_REVENUE_SUMMARY;
+
+
+-- ============================================================
+-- SECTION 15: VIEW VERIFICATION
+-- ============================================================
+
+-- Display all views created in the current schema.
+
+SELECT
+    VIEW_NAME
+FROM USER_VIEWS
+WHERE VIEW_NAME LIKE 'VW_%'
+ORDER BY VIEW_NAME;
+
+-- Display the structure of the views.
+
+DESC VW_ACTIVE_AUCTIONS;
+DESC VW_HIGHEST_BIDDERS;
+DESC VW_COMPLETED_AUCTIONS;
+DESC VW_SELLER_PRODUCTS;
+DESC VW_REVENUE_SUMMARY;
+
+
+-- ============================================================
+-- SECTION 16: ADVANCED SQL QUERIES
+-- ============================================================
+
+
+-- 16.1 DISPLAY ALL USERS IN ALPHABETICAL ORDER.
+-- Demonstrates ORDER BY.
+
+SELECT USER_ID, FULL_NAME, EMAIL
+FROM USERS
+ORDER BY FULL_NAME ASC;
+
+
+-- 16.2 DISPLAY PRODUCTS WITH THEIR CATEGORY NAMES.
+-- Demonstrates INNER JOIN.
+
+SELECT
+    P.PRODUCT_ID,
+    P.PRODUCT_NAME,
+    C.CATEGORY_NAME,
+    P.BASE_PRICE
+FROM PRODUCTS P
+INNER JOIN CATEGORIES C
+    ON P.CATEGORY_ID = C.CATEGORY_ID;
+
+
+-- 16.3 DISPLAY AUCTIONS WITH THEIR PRODUCT AND SELLER DETAILS.
+-- Demonstrates multiple table joins.
+
+SELECT
+    A.AUCTION_ID,
+    P.PRODUCT_NAME,
+    U.FULL_NAME AS SELLER_NAME,
+    A.STARTING_PRICE,
+    A.AUCTION_STATUS
+FROM AUCTIONS A
+JOIN PRODUCTS P
+    ON A.PRODUCT_ID = P.PRODUCT_ID
+JOIN USERS U
+    ON P.SELLER_ID = U.USER_ID;
+
+
+-- 16.4 COUNT THE NUMBER OF PRODUCTS IN EACH CATEGORY.
+-- Demonstrates GROUP BY and COUNT.
+
+SELECT
+    C.CATEGORY_NAME,
+    COUNT(P.PRODUCT_ID) AS TOTAL_PRODUCTS
+FROM CATEGORIES C
+LEFT JOIN PRODUCTS P
+    ON C.CATEGORY_ID = P.CATEGORY_ID
+GROUP BY C.CATEGORY_NAME
+ORDER BY C.CATEGORY_NAME;
+
+
+-- 16.5 DISPLAY USERS WHO HAVE PLACED MORE THAN ONE BID.
+-- Demonstrates GROUP BY and HAVING.
+
+SELECT
+    U.USER_ID,
+    U.FULL_NAME,
+    COUNT(B.BID_ID) AS TOTAL_BIDS
+FROM USERS U
+JOIN BIDS B
+    ON U.USER_ID = B.BIDDER_ID
+GROUP BY U.USER_ID, U.FULL_NAME
+HAVING COUNT(B.BID_ID) > 1;
+
+
+-- 16.6 FIND THE HIGHEST BID PLACED IN THE SYSTEM.
+-- Demonstrates MAX aggregate function.
+
+SELECT MAX(BID_AMOUNT) AS HIGHEST_BID
+FROM BIDS;
+
+
+-- 16.7 FIND THE AVERAGE BID AMOUNT FOR EACH AUCTION.
+-- Demonstrates AVG and GROUP BY.
+
+SELECT
+    A.AUCTION_ID,
+    P.PRODUCT_NAME,
+    AVG(B.BID_AMOUNT) AS AVERAGE_BID
+FROM AUCTIONS A
+JOIN PRODUCTS P
+    ON A.PRODUCT_ID = P.PRODUCT_ID
+JOIN BIDS B
+    ON A.AUCTION_ID = B.AUCTION_ID
+GROUP BY A.AUCTION_ID, P.PRODUCT_NAME
+ORDER BY A.AUCTION_ID;
+
+
+-- 16.8 DISPLAY BIDS GREATER THAN THE AVERAGE BID AMOUNT.
+-- Demonstrates a nested query.
+
+SELECT
+    BID_ID,
+    AUCTION_ID,
+    BIDDER_ID,
+    BID_AMOUNT
+FROM BIDS
+WHERE BID_AMOUNT > (
+    SELECT AVG(BID_AMOUNT)
+    FROM BIDS
+);
+
+
+-- 16.9 DISPLAY USERS WHO HAVE NEVER PLACED A BID.
+-- Demonstrates NOT EXISTS and a correlated subquery.
+
+SELECT
+    U.USER_ID,
+    U.FULL_NAME
+FROM USERS U
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM BIDS B
+    WHERE B.BIDDER_ID = U.USER_ID
+);
+
+
+-- 16.10 DISPLAY PRODUCTS WITH A BASE PRICE
+-- GREATER THAN THE AVERAGE PRODUCT PRICE.
+
+SELECT
+    PRODUCT_ID,
+    PRODUCT_NAME,
+    BASE_PRICE
+FROM PRODUCTS
+WHERE BASE_PRICE > (
+    SELECT AVG(BASE_PRICE)
+    FROM PRODUCTS
+);
+
+
+-- 16.11 DISPLAY TOTAL SUCCESSFUL PAYMENT AMOUNT
+-- FOR EACH PAYMENT METHOD.
+
+SELECT
+    PAYMENT_METHOD,
+    COUNT(*) AS TOTAL_PAYMENTS,
+    SUM(AMOUNT) AS TOTAL_AMOUNT
+FROM PAYMENTS
+WHERE PAYMENT_STATUS = 'SUCCESS'
+GROUP BY PAYMENT_METHOD
+ORDER BY TOTAL_AMOUNT DESC;
+
+
+-- 16.12 DISPLAY THE NUMBER OF AUCTIONS
+-- IN EACH AUCTION STATUS.
+
+SELECT
+    AUCTION_STATUS,
+    COUNT(*) AS TOTAL_AUCTIONS
+FROM AUCTIONS
+GROUP BY AUCTION_STATUS
+ORDER BY AUCTION_STATUS;
+
+
+-- 16.13 DISPLAY THE TOP THREE HIGHEST BIDS.
+-- Demonstrates ORDER BY and FETCH FIRST.
+
+SELECT
+    BID_ID,
+    AUCTION_ID,
+    BIDDER_ID,
+    BID_AMOUNT
+FROM BIDS
+ORDER BY BID_AMOUNT DESC
+FETCH FIRST 3 ROWS ONLY;
+
+
+-- 16.14 DISPLAY USERS WHO HAVE SUCCESSFULLY
+-- WON AT LEAST ONE AUCTION.
+
+SELECT DISTINCT
+    U.USER_ID,
+    U.FULL_NAME
+FROM USERS U
+JOIN BIDS B
+    ON U.USER_ID = B.BIDDER_ID
+WHERE B.BID_STATUS = 'WINNING';
+
+
+-- ============================================================
+-- END OF SECTION 16
+-- ============================================================
+
+
+-- SECTION 17: TRIGGER TO VALIDATE NEW BIDS
+
+CREATE OR REPLACE TRIGGER trg_validate_bid
+BEFORE INSERT ON bids
+FOR EACH ROW
+DECLARE
+    v_auction_status   auctions.auction_status%TYPE;
+    v_start_time       auctions.start_time%TYPE;
+    v_end_time         auctions.end_time%TYPE;
+    v_current_bid      auctions.current_highest_bid%TYPE;
+    v_starting_price   auctions.starting_price%TYPE;
+    v_seller_id        products.seller_id%TYPE;
+BEGIN
+    -- Get auction and seller details
+    SELECT a.auction_status,
+           a.start_time,
+           a.end_time,
+           a.current_highest_bid,
+           a.starting_price,
+           p.seller_id
+    INTO   v_auction_status,
+           v_start_time,
+           v_end_time,
+           v_current_bid,
+           v_starting_price,
+           v_seller_id
+    FROM auctions a
+    JOIN products p
+      ON a.product_id = p.product_id
+    WHERE a.auction_id = :NEW.auction_id;
+
+    -- Check whether auction is active
+    IF v_auction_status <> 'ACTIVE' THEN
+        RAISE_APPLICATION_ERROR(-20001, 'Auction is not active.');
+    END IF;
+
+    -- Check auction time
+    IF SYSDATE < v_start_time OR SYSDATE > v_end_time THEN
+        RAISE_APPLICATION_ERROR(-20002, 'Auction is outside its bidding time.');
+    END IF;
+
+    -- Prevent seller from bidding on own product
+    IF :NEW.bidder_id = v_seller_id THEN
+        RAISE_APPLICATION_ERROR(-20003, 'Seller cannot bid on own product.');
+    END IF;
+
+    -- Check bid amount
+    IF :NEW.bid_amount <= NVL(v_current_bid, v_starting_price) THEN
+        RAISE_APPLICATION_ERROR(-20004, 'Bid must be higher than current highest bid.');
+    END IF;
+END;
+/
+
+-- Verify trigger compilation and status
+
+SELECT trigger_name, status
+FROM user_triggers
+WHERE trigger_name = 'TRG_VALIDATE_BID';
+
+-- Check compilation errors, if any
+
+SELECT line, position, text
+FROM user_errors
+WHERE name = 'TRG_VALIDATE_BID'
+  AND type = 'TRIGGER'
+ORDER BY sequence;
+
+-- TEST: Prevent a seller from bidding on their own product
+-- Auction 3 belongs to seller USER_ID 8.
+-- The seller (ID 8) attempts to bid on their own auction.
+
+INSERT INTO bids
+    (auction_id, bidder_id, bid_amount, bid_time, bid_status)
+VALUES
+    (3, 8, 70000, SYSTIMESTAMP, 'ACCEPTED');
+    
+-- VERIFY: No invalid seller bid was inserted
+SELECT *
+FROM bids
+WHERE auction_id = 3
+  AND bidder_id = 8
+  AND bid_amount = 70000;   
+  
+-- TEST: Place a valid bid through the PLACE_BID procedure
+
+BEGIN
+    PLACE_BID(
+        p_auction_id => 3,
+        p_bidder_id  => 5,
+        p_bid_amount => 66000
+    );
+
+    COMMIT;
+END;
+/
+-- VERIFY: Latest bid and auction's highest bid
+
+SELECT
+    auction_id,
+    bidder_id,
+    bid_amount,
+    bid_status
+FROM bids
+WHERE auction_id = 3;
+
+SELECT
+    auction_id,
+    current_highest_bid,
+    auction_status
+FROM auctions
+WHERE auction_id = 3;
+
+-- TEST: A higher bid should replace the previous winning bid
+
+BEGIN
+    PLACE_BID(
+        p_auction_id => 3,
+        p_bidder_id  => 7,
+        p_bid_amount => 68000
+    );
+
+    COMMIT;
+END;
+/
+
+-- VERIFY: Bid history and winning bid status
+
+SELECT
+    bid_id,
+    auction_id,
+    bidder_id,
+    bid_amount,
+    bid_status
+FROM bids
+WHERE auction_id = 3
+ORDER BY bid_amount DESC;
+
+-- VERIFY: Current highest bid
+
+SELECT auction_id, current_highest_bid
+FROM auctions
+WHERE auction_id = 3;
+
+-- FUNCTION 1: Get the winning bid amount for an auction
+
+CREATE OR REPLACE FUNCTION get_auction_winning_amount (
+    p_auction_id IN NUMBER
+)
+RETURN NUMBER
+IS
+    v_amount NUMBER;
+BEGIN
+    SELECT NVL(MAX(bid_amount), 0)
+    INTO v_amount
+    FROM bids
+    WHERE auction_id = p_auction_id
+      AND bid_status = 'WINNING';
+
+    RETURN v_amount;
+END;
+/
+
+-- TEST: Get the winning amount of Auction 3
+
+SELECT get_auction_winning_amount(3) AS winning_amount
+FROM dual;
+
+-- FUNCTION 2: Calculate total revenue from successful payments
+
+CREATE OR REPLACE FUNCTION get_total_revenue
+RETURN NUMBER
+IS
+    v_revenue NUMBER;
+BEGIN
+    SELECT NVL(SUM(amount), 0)
+    INTO v_revenue
+    FROM payments
+    WHERE payment_status = 'SUCCESS';
+
+    RETURN v_revenue;
+END;
+/
+
+-- TEST: Calculate total successful payment revenue
+
+SELECT get_total_revenue() AS total_revenue
+FROM dual;
+
+-- SECTION: Inspect existing database indexes
+
+SELECT
+    index_name,
+    table_name,
+    uniqueness
+FROM user_indexes
+ORDER BY table_name, index_name;
+
+-- SECTION: Inspect indexed columns
+
+SELECT
+    index_name,
+    table_name,
+    column_name
+FROM user_ind_columns
+ORDER BY table_name, index_name, column_position;
+
+-- SECTION: Additional indexes for joins and faster searching
+
+-- BIDS table
+CREATE INDEX IDX_BIDS_AUCTION
+ON BIDS(AUCTION_ID);
+
+CREATE INDEX IDX_BIDS_BIDDER
+ON BIDS(BIDDER_ID);
+
+-- PRODUCTS table
+CREATE INDEX IDX_PRODUCTS_SELLER
+ON PRODUCTS(SELLER_ID);
+
+CREATE INDEX IDX_PRODUCTS_CATEGORY
+ON PRODUCTS(CATEGORY_ID);
+
+-- PAYMENTS table
+CREATE INDEX IDX_PAYMENTS_AUCTION
+ON PAYMENTS(AUCTION_ID);
+
+-- TRANSACTIONS table
+CREATE INDEX IDX_TRANS_BUYER
+ON TRANSACTIONS(BUYER_ID);
+
+CREATE INDEX IDX_TRANS_SELLER
+ON TRANSACTIONS(SELLER_ID);
+
+-- CHECK: Existing object with the conflicting name
+
+SELECT
+    object_name,
+    object_type,
+    status
+FROM user_objects
+WHERE object_name = 'IDX_TRANS_SELLER';
+
+-- VERIFY: Indexes created in this section
+
+SELECT
+    index_name,
+    table_name
+FROM user_indexes
+WHERE index_name IN (
+    'IDX_BIDS_AUCTION',
+    'IDX_BIDS_BIDDER',
+    'IDX_PRODUCTS_SELLER',
+    'IDX_PRODUCTS_CATEGORY',
+    'IDX_PAYMENTS_AUCTION',
+    'IDX_TRANS_BUYER',
+    'IDX_TRANS_SELLER'
+)
+ORDER BY index_name;
+
+
+-- SECTION: Query optimization
+-- Generate execution plan for auction bid lookup
+
+EXPLAIN PLAN FOR
+SELECT
+    auction_id,
+    bidder_id,
+    bid_amount
+FROM bids
+WHERE auction_id = 3;
+
+SELECT *
+FROM TABLE(DBMS_XPLAN.DISPLAY);
+
+
+-- TCL DEMO: SAVEPOINT
+
+SELECT user_id, user_status
+FROM users
+WHERE user_id = 5;
+
+SAVEPOINT before_test;
+
+UPDATE users
+SET user_status = 'INACTIVE'
+WHERE user_id = 5;
+
+SELECT user_id, user_status
+FROM users
+WHERE user_id = 5;
+
+-- TCL DEMO: ROLLBACK TO SAVEPOINT
+
+ROLLBACK TO before_test;
+
+SELECT user_id, user_status
+FROM users
+WHERE user_id = 5;
+
+-- TCL DEMO: COMMIT
+
+SAVEPOINT before_commit_test;
+
+UPDATE users
+SET user_status = 'ACTIVE'
+WHERE user_id = 5;
+
+COMMIT;
+
+SELECT user_id, user_status
+FROM users
+WHERE user_id = 5;
+
+-- CHECK: Current system privileges
+-- CHECK: Current system privileges
+
+SELECT privilege
+FROM user_sys_privs
+WHERE privilege IN (
+    'CREATE ROLE',
+    'GRANT ANY PRIVILEGE',
+    'GRANT ANY ROLE'
+);
+
+SELECT USER FROM DUAL;
+
+SELECT SYS_CONTEXT('USERENV', 'CON_NAME')
+FROM DUAL;
+-- DCL: Grant SELECT permission on a view to SYSTEM
+
+GRANT SELECT ON VW_ACTIVE_AUCTIONS TO SYSTEM;
+
+-- DCL: Revoke SELECT permission from SYSTEM
+
+REVOKE SELECT ON VW_ACTIVE_AUCTIONS FROM SYSTEM;
+
+-- FINAL CHECK 1: Database object status
+
+SELECT object_type, status, COUNT(*) AS total_objects
+FROM user_objects
+WHERE object_type IN (
+    'TABLE',
+    'VIEW',
+    'PROCEDURE',
+    'FUNCTION',
+    'TRIGGER',
+    'INDEX'
+)
+GROUP BY object_type, status
+ORDER BY object_type, status;
+
+-- FINAL CHECK 2: Invalid database objects
+
+SELECT object_name, object_type, status
+FROM user_objects
+WHERE status = 'INVALID';
+
+-- FINAL CHECK 3: Record counts in all project tables
+
+SELECT 'USERS' AS table_name, COUNT(*) AS total FROM users
+UNION ALL
+SELECT 'CATEGORIES', COUNT(*) FROM categories
+UNION ALL
+SELECT 'PRODUCTS', COUNT(*) FROM products
+UNION ALL
+SELECT 'AUCTIONS', COUNT(*) FROM auctions
+UNION ALL
+SELECT 'BIDS', COUNT(*) FROM bids
+UNION ALL
+SELECT 'PAYMENTS', COUNT(*) FROM payments
+UNION ALL
+SELECT 'TRANSACTIONS', COUNT(*) FROM transactions
+UNION ALL
+SELECT 'AUCTION_STATUS_HISTORY', COUNT(*) FROM auction_status_history;
+
+
+
