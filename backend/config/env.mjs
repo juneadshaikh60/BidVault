@@ -31,6 +31,11 @@ loadEnvWithoutPlaceholders(path.join(rootDir, ".env"));
 loadEnvWithoutPlaceholders(path.join(rootDir, "backend", ".env"));
 
 const isVercel = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+const supabaseUrl =
+  process.env.SUPABASE_URL ||
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  process.env.VITE_SUPABASE_URL ||
+  "";
 const serviceKey =
   process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
 const derivedSecret = serviceKey
@@ -43,6 +48,7 @@ const origins = [
   process.env.VERCEL_PROJECT_PRODUCTION_URL
     ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
     : "",
+  "https://bidvault-nine.vercel.app",
   "http://localhost:5173",
 ]
   .flatMap((v) => String(v || "").split(","))
@@ -56,8 +62,12 @@ export const env = {
   isProd: process.env.NODE_ENV === "production" || isVercel,
   frontendUrl: origins.join(","),
   allowedOrigins: [...new Set(origins)],
-  supabaseUrl: process.env.SUPABASE_URL || "",
-  supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || "",
+  supabaseUrl,
+  supabasePublishableKey:
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    "",
   supabaseServiceRoleKey: serviceKey,
   sessionSecret: !isPlaceholder(process.env.SESSION_SECRET)
     ? process.env.SESSION_SECRET

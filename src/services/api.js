@@ -1,5 +1,19 @@
-const rawBase = import.meta.env.VITE_API_URL || "/api";
-export const API_BASE = rawBase.replace(/\/+$/, "");
+function resolveApiBase() {
+  const raw = (import.meta.env.VITE_API_URL || "").trim().replace(/\/+$/, "");
+  if (!raw) return "/api";
+
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    const isRemoteHost = host !== "localhost" && host !== "127.0.0.1";
+    if (isRemoteHost && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(raw)) {
+      return "/api";
+    }
+  }
+
+  return raw;
+}
+
+export const API_BASE = resolveApiBase();
 
 let csrfTokenStore = null;
 
@@ -41,4 +55,3 @@ export async function apiFetch(path, options = {}) {
 
   return data;
 }
-

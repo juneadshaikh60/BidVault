@@ -59,6 +59,8 @@ export function createApp() {
       return res.status(503).json({
         success: false,
         configured: false,
+        hasUrl: Boolean(env.supabaseUrl),
+        hasServiceKey: Boolean(env.supabaseServiceRoleKey),
         message:
           "Supabase is not configured yet. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in your environment variables.",
       });
