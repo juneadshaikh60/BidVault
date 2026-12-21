@@ -1,4 +1,5 @@
 import express from "express";
+import { env } from "../config/env.mjs";
 import { getSupabaseAdmin } from "../config/supabase.mjs";
 import { requireAuth, requireCsrf } from "../middleware/auth.mjs";
 import { realtimeBroker } from "../realtime/broker.mjs";
@@ -615,7 +616,7 @@ router.get("/:id/participants", async (req, res, next) => {
   }
 });
 
-// GET /api/auctions/:id/stream — SSE live updates for an auction room
+// GET /api/auctions/:id/stream — SSE live updates (switches gracefully to polling on Vercel serverless)
 router.get("/:id/stream", (req, res) => {
   const auctionId = Number(req.params.id);
   if (!Number.isInteger(auctionId) || auctionId <= 0) {
@@ -627,6 +628,16 @@ router.get("/:id/stream", (req, res) => {
     "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
   });
+
+  if (env.isVercel) {
+    realtimeBroker.sendEvent(res, "fallback", {
+      auction_id: auctionId,
+      mode: "polling",
+      pollIntervalMs: 2500,
+      serverTime: new Date().toISOString(),
+    });
+    return res.end();
+  }
 
   realtimeBroker.sendEvent(res, "connected", {
     auction_id: auctionId,

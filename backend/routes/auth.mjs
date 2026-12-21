@@ -98,7 +98,7 @@ router.post("/register", authRateLimiter, async (req, res, next) => {
 
     const wallet = await getWalletSnapshot(supabase, data.user_id);
 
-    res.cookie(SESSION_COOKIE_NAME, rawToken, getCookieOptions());
+    res.cookie(SESSION_COOKIE_NAME, rawToken, getCookieOptions(req));
     return res.status(201).json({
       success: true,
       message: "Account registered successfully.",
@@ -191,7 +191,7 @@ router.post("/login", authRateLimiter, async (req, res, next) => {
 
     const wallet = await getWalletSnapshot(supabase, userRecord.user_id);
 
-    res.cookie(SESSION_COOKIE_NAME, rawToken, getCookieOptions());
+    res.cookie(SESSION_COOKIE_NAME, rawToken, getCookieOptions(req));
     return res.json({
       success: true,
       message: "Signed in successfully.",
@@ -218,11 +218,12 @@ router.post("/logout", requireAuth, requireCsrf, async (req, res, next) => {
         p_token_hash: req.sessionTokenHash,
       });
     }
+    const opts = getCookieOptions(req);
     res.clearCookie(SESSION_COOKIE_NAME, {
-      httpOnly: true,
-      secure: env.isProd,
-      sameSite: env.isProd ? "none" : "lax",
-      path: "/",
+      httpOnly: opts.httpOnly,
+      secure: opts.secure,
+      sameSite: opts.sameSite,
+      path: opts.path,
     });
     return res.json({ success: true, message: "Logged out successfully." });
   } catch (err) {

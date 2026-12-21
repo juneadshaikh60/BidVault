@@ -22,11 +22,22 @@ export function generateSessionTokens() {
   };
 }
 
-export function getCookieOptions() {
+export function getCookieOptions(req = null) {
+  const origin = req?.get?.("origin");
+  const host = req?.get?.("host");
+  let isCrossOrigin = false;
+  if (origin && host) {
+    try {
+      isCrossOrigin = new URL(origin).host !== host;
+    } catch {
+      isCrossOrigin = false;
+    }
+  }
+
   return {
     httpOnly: true,
     secure: env.isProd,
-    sameSite: env.isProd ? "none" : "lax",
+    sameSite: env.isProd && isCrossOrigin ? "none" : "lax",
     path: "/",
     maxAge: env.sessionTtlSeconds * 1000,
   };

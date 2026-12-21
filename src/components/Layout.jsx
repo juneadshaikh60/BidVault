@@ -174,6 +174,8 @@ export function Layout({
               <span>
                 {connectionState === "live"
                   ? "Live Sync"
+                  : connectionState === "polling"
+                  ? "Auto Sync"
                   : connectionState === "reconnecting"
                   ? "Polling Fallback"
                   : "Connecting"}

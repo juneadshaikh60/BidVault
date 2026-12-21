@@ -3,15 +3,15 @@ import { API_BASE } from "../services/api";
 
 /**
  * Connects to Server-Sent Events for live auction synchronization.
- * Automatically falls back to polling when SSE disconnects and reloads
- * authoritative state on reconnect or tab visibility return.
+ * Automatically switches to fast authoritative polling in serverless
+ * environments (e.g. Vercel) or when SSE drops, and resyncs on reconnect.
  */
 export function useAuctionStream({
   auctionId = null,
   enabled = true,
   onEvent,
   onSyncRequired,
-  fallbackIntervalMs = 5000,
+  fallbackIntervalMs = 2500,
 }) {
   const [connectionState, setConnectionState] = useState("connecting");
   const onEventRef = useRef(onEvent);
@@ -27,14 +27,15 @@ export function useAuctionStream({
 
     let es = null;
     let closed = false;
+    let serverlessMode = false;
     let reconnectTimer = null;
     let fallbackTimer = null;
 
-    const startFallbackPolling = () => {
+    const startFallbackPolling = (intervalMs = fallbackIntervalMs) => {
       if (fallbackTimer) return;
       fallbackTimer = setInterval(() => {
         onSyncRef.current?.("poll");
-      }, fallbackIntervalMs);
+      }, intervalMs);
     };
 
     const stopFallbackPolling = () => {
@@ -45,7 +46,7 @@ export function useAuctionStream({
     };
 
     const connect = () => {
-      if (closed) return;
+      if (closed || serverlessMode) return;
       const streamUrl = auctionId
         ? `${API_BASE}/auctions/${auctionId}/stream`
         : `${API_BASE}/stream`;
@@ -63,6 +64,21 @@ export function useAuctionStream({
           // ignore
         }
         onSyncRef.current?.("reconnect");
+      });
+
+      es.addEventListener("fallback", (ev) => {
+        serverlessMode = true;
+        let interval = fallbackIntervalMs;
+        try {
+          const payload = JSON.parse(ev.data);
+          if (payload?.pollIntervalMs) interval = Number(payload.pollIntervalMs);
+          onEventRef.current?.("connected", payload);
+        } catch {
+          // ignore
+        }
+        es.close();
+        setConnectionState("polling");
+        startFallbackPolling(interval);
       });
 
       const handleMsg = (type) => (ev) => {
@@ -88,6 +104,7 @@ export function useAuctionStream({
       }
 
       es.onerror = () => {
+        if (serverlessMode) return;
         setConnectionState("reconnecting");
         es.close();
         startFallbackPolling();
@@ -102,14 +119,13 @@ export function useAuctionStream({
 
     connect();
 
-    // Periodic drift check even while live
     const driftTimer = setInterval(() => {
-      onSyncRef.current?.("drift");
+      if (!serverlessMode) onSyncRef.current?.("drift");
     }, 15000);
 
     const handleOnline = () => {
       onSyncRef.current?.("online");
-      if (!es || es.readyState === EventSource.CLOSED) connect();
+      if (!serverlessMode && (!es || es.readyState === EventSource.CLOSED)) connect();
     };
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
@@ -133,4 +149,3 @@ export function useAuctionStream({
 
   return { connectionState };
 }
-

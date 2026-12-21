@@ -31,12 +31,27 @@ loadEnvWithoutPlaceholders(path.join(rootDir, ".env"));
 loadEnvWithoutPlaceholders(path.join(rootDir, "backend", ".env"));
 
 const fallbackDevSecret = crypto.randomBytes(32).toString("hex");
+const isVercel = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+
+const origins = [
+  process.env.FRONTEND_URL,
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "",
+  process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "",
+  "http://localhost:5173",
+]
+  .flatMap((v) => String(v || "").split(","))
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 export const env = {
   port: Number(process.env.PORT || 5000),
-  nodeEnv: process.env.NODE_ENV || "development",
-  isProd: process.env.NODE_ENV === "production",
-  frontendUrl: process.env.FRONTEND_URL || "http://localhost:5173",
+  nodeEnv: process.env.NODE_ENV || (isVercel ? "production" : "development"),
+  isVercel,
+  isProd: process.env.NODE_ENV === "production" || isVercel,
+  frontendUrl: origins.join(","),
+  allowedOrigins: [...new Set(origins)],
   supabaseUrl: process.env.SUPABASE_URL || "",
   supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || "",
   supabaseServiceRoleKey:
@@ -49,8 +64,6 @@ export function hasValidSupabaseConfig() {
   return Boolean(
     env.supabaseUrl &&
       env.supabaseServiceRoleKey &&
-      !env.supabaseServiceRoleKey.includes("YOUR_SUPABASE") &&
-      !env.supabaseServiceRoleKey.includes("replace_with")
+      !isPlaceholder(env.supabaseServiceRoleKey)
   );
 }
-

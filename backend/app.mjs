@@ -30,16 +30,15 @@ export function createApp() {
     })
   );
 
-  const allowedOrigins = env.frontendUrl
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-
   app.use(
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        if (allowedOrigins.includes(origin) || !env.isProd) {
+        if (
+          env.allowedOrigins.includes(origin) ||
+          (env.isVercel && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) ||
+          !env.isProd
+        ) {
           return callback(null, true);
         }
         return callback(new Error("Not allowed by CORS"));
@@ -84,13 +83,22 @@ export function createApp() {
     }
   });
 
-  // Global SSE stream for live marketplace updates
+  // Global SSE stream for live marketplace updates (switches gracefully to polling on Vercel serverless)
   app.get("/api/stream", (req, res) => {
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
     });
+
+    if (env.isVercel) {
+      realtimeBroker.sendEvent(res, "fallback", {
+        mode: "polling",
+        pollIntervalMs: 2500,
+        serverTime: new Date().toISOString(),
+      });
+      return res.end();
+    }
 
     realtimeBroker.sendEvent(res, "connected", {
       scope: "global",
@@ -231,13 +239,15 @@ export function createApp() {
     return meRoutes(req, res, next);
   });
 
-  // Serve built Vite SPA in production when dist/ exists
-  const distDir = path.join(rootDir, "dist");
-  if (fs.existsSync(distDir)) {
-    app.use(express.static(distDir));
-    app.get(/^(?!\/api).*/, (_req, res) => {
-      res.sendFile(path.join(distDir, "index.html"));
-    });
+  // Serve built Vite SPA in non-Vercel production when dist/ exists
+  if (!env.isVercel) {
+    const distDir = path.join(rootDir, "dist");
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get(/^(?!\/api).*/, (_req, res) => {
+        res.sendFile(path.join(distDir, "index.html"));
+      });
+    }
   }
 
   // Centralized error handler

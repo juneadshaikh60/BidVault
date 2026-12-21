@@ -682,7 +682,8 @@ p {
   background: var(--surface);
 }
 
-.sync-pill.sync-live {
+.sync-pill.sync-live,
+.sync-pill.sync-polling {
   color: var(--green);
   border-color: rgba(74, 222, 128, 0.3);
 }
