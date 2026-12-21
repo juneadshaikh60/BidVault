@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { motion } from "motion/react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { apiFetch } from "../services/api";
@@ -28,6 +28,7 @@ export function ExplorePage({
   const [auctions, setAuctions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     apiFetch("/categories")
@@ -36,6 +37,8 @@ export function ExplorePage({
   }, []);
 
   const loadAuctions = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const params = new URLSearchParams();
       if (statusFilter !== "ALL") params.set("status", statusFilter);
@@ -50,6 +53,7 @@ export function ExplorePage({
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, [statusFilter, selectedCategory, searchQuery, sortBy, syncServerTime]);

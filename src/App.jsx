@@ -64,6 +64,7 @@ function BidVaultShell() {
   const { connectionState } = useAuctionStream({
     auctionId: null,
     enabled: Boolean(user && activePage !== "room"),
+    fallbackIntervalMs: 6000,
     onEvent: (type, payload) => {
       if (payload?.serverTime) syncServerTime(payload.serverTime);
       if (type !== "heartbeat" && type !== "connected") {
@@ -101,11 +102,11 @@ function BidVaultShell() {
     >
       {activePage === "dashboard" && (
         <DashboardPage
-          key={streamSignal}
           nowMs={nowMs}
           syncServerTime={syncServerTime}
           onOpenAuction={openAuction}
           onNavigate={(p) => navigate(p)}
+          streamSignal={streamSignal}
         />
       )}
 

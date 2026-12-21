@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { motion } from "motion/react";
 import {
   ArrowUpRight,
@@ -15,39 +15,70 @@ import { useAuth } from "../context/AuthContext";
 import { formatINR } from "../utils/format";
 import { AuctionCard } from "../components/AuctionCard";
 
-export function DashboardPage({ nowMs, syncServerTime, onOpenAuction, onNavigate }) {
+export function DashboardPage({
+  nowMs,
+  syncServerTime,
+  onOpenAuction,
+  onNavigate,
+  streamSignal = 0,
+}) {
   const { user, wallet, updateWalletState } = useAuth();
   const [stats, setStats] = useState(null);
   const [liveAuctions, setLiveAuctions] = useState([]);
   const [recentBids, setRecentBids] = useState([]);
   const [recentTx, setRecentTx] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState("");
+  const inFlightRef = useRef(false);
 
   const loadDashboard = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
-      const [statsRes, aucRes, bidsRes, txRes] = await Promise.all([
+      const [statsRes, aucRes, bidsRes, txRes] = await Promise.allSettled([
         apiFetch("/dashboard-stats"),
         apiFetch("/auctions?status=ACTIVE&sort=ending_soon"),
         apiFetch("/me/bids"),
         apiFetch("/me/transactions"),
       ]);
 
-      setStats(statsRes.stats);
-      if (statsRes.stats?.wallet) updateWalletState(statsRes.stats.wallet);
-      syncServerTime(aucRes.serverTime);
-      setLiveAuctions((aucRes.auctions || []).slice(0, 6));
-      setRecentBids((bidsRes.bids || []).slice(0, 4));
-      setRecentTx((txRes.transactions || []).slice(0, 4));
-    } catch (err) {
-      console.error("Dashboard load error:", err.message);
+      const failures = [];
+      if (statsRes.status === "fulfilled") {
+        setStats(statsRes.value.stats);
+        if (statsRes.value.stats?.wallet) updateWalletState(statsRes.value.stats.wallet);
+      } else {
+        failures.push(statsRes.reason?.message || "stats");
+      }
+
+      if (aucRes.status === "fulfilled") {
+        syncServerTime(aucRes.value.serverTime);
+        setLiveAuctions((aucRes.value.auctions || []).slice(0, 6));
+      } else {
+        failures.push(aucRes.reason?.message || "auctions");
+      }
+
+      if (bidsRes.status === "fulfilled") {
+        setRecentBids((bidsRes.value.bids || []).slice(0, 4));
+      } else {
+        failures.push(bidsRes.reason?.message || "bids");
+      }
+
+      if (txRes.status === "fulfilled") {
+        setRecentTx((txRes.value.transactions || []).slice(0, 4));
+      } else {
+        failures.push(txRes.reason?.message || "transactions");
+      }
+
+      setErrorMsg(failures.length === 4 ? `Could not load dashboard: ${failures[0]}` : "");
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, [syncServerTime, updateWalletState]);
 
   useEffect(() => {
     loadDashboard();
-  }, [loadDashboard]);
+  }, [loadDashboard, streamSignal]);
 
   const w = stats?.wallet || wallet;
 
@@ -58,6 +89,8 @@ export function DashboardPage({ nowMs, syncServerTime, onOpenAuction, onNavigate
       transition={{ duration: 0.25 }}
       className="dashboard-stack"
     >
+      {errorMsg && <div className="form-alert error">{errorMsg}</div>}
+
       {/* Hero Banner */}
       <section className="welcome">
         <div>
@@ -108,7 +141,7 @@ export function DashboardPage({ nowMs, syncServerTime, onOpenAuction, onNavigate
             <span>LIVE AUCTIONS</span>
             <Gavel size={16} className="gold" />
           </div>
-          <b className="tabular">{loading ? "—" : stats?.activeAuctions ?? 0}</b>
+          <b className="tabular">{loading && !stats ? "—" : stats?.activeAuctions ?? 0}</b>
           <small>
             <i className="live-dot" /> {stats?.scheduledAuctions ?? 0} upcoming
           </small>
@@ -119,7 +152,7 @@ export function DashboardPage({ nowMs, syncServerTime, onOpenAuction, onNavigate
             <span>LEADING BIDS</span>
             <TrendingUp size={16} className="gold" />
           </div>
-          <b className="tabular">{loading ? "—" : stats?.activeBids ?? 0}</b>
+          <b className="tabular">{loading && !stats ? "—" : stats?.activeBids ?? 0}</b>
           <small>{stats?.totalBidsPlaced ?? 0} total bids placed</small>
         </div>
 
@@ -128,7 +161,7 @@ export function DashboardPage({ nowMs, syncServerTime, onOpenAuction, onNavigate
             <span>AUCTIONS WON</span>
             <Trophy size={16} className="gold" />
           </div>
-          <b className="tabular">{loading ? "—" : stats?.successfulWins ?? 0}</b>
+          <b className="tabular">{loading && !stats ? "—" : stats?.successfulWins ?? 0}</b>
           <small>Completed purchases</small>
         </div>
 
@@ -137,7 +170,7 @@ export function DashboardPage({ nowMs, syncServerTime, onOpenAuction, onNavigate
             <span>AUCTIONS HOSTED</span>
             <Package size={16} className="gold" />
           </div>
-          <b className="tabular">{loading ? "—" : stats?.auctionsHosted ?? 0}</b>
+          <b className="tabular">{loading && !stats ? "—" : stats?.auctionsHosted ?? 0}</b>
           <small>Earned {formatINR(w?.total_earned ?? 0)}</small>
         </div>
       </section>
@@ -154,7 +187,7 @@ export function DashboardPage({ nowMs, syncServerTime, onOpenAuction, onNavigate
           </button>
         </div>
 
-        {loading ? (
+        {loading && liveAuctions.length === 0 ? (
           <div className="auction-grid">
             {[1, 2, 3].map((k) => (
               <div key={k} className="skeleton-card" />
@@ -255,4 +288,3 @@ export function DashboardPage({ nowMs, syncServerTime, onOpenAuction, onNavigate
     </motion.div>
   );
 }
-
