@@ -29,3 +29,6 @@ dist-ssr
 
 # Build files
 dist/
+.vercel
+.vercel
+.env*
