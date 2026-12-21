@@ -60,7 +60,7 @@ export function createApp() {
         success: false,
         configured: false,
         message:
-          "Supabase service key is not configured yet. Set SUPABASE_SERVICE_ROLE_KEY in backend/.env.",
+          "Supabase is not configured yet. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in your environment variables.",
       });
     }
 
@@ -256,10 +256,11 @@ export function createApp() {
     if (status >= 500) {
       console.error("Server error:", err.message);
     }
+    const exposeMessage = !env.isProd || status < 500 || err.code === "SUPABASE_NOT_CONFIGURED";
     return res.status(status).json({
       success: false,
       code: err.code || "SERVER_ERROR",
-      message: status >= 500 && env.isProd ? "Internal server error." : err.message,
+      message: exposeMessage ? err.message : "Internal server error.",
     });
   });
 
