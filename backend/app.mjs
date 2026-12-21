@@ -252,17 +252,25 @@ export function createApp() {
     }
   }
 
-  // Centralized error handler
+  // Centralized error handler — never expose internal secrets or env var names to browser UI
   app.use((err, _req, res, _next) => {
     const status = err.statusCode || 500;
     if (status >= 500) {
-      console.error("Server error:", err.message);
+      console.error("Server error:", err.code || "SERVER_ERROR", err.message);
     }
-    const exposeMessage = !env.isProd || status < 500 || err.code === "SUPABASE_NOT_CONFIGURED";
+    if (err.code === "SUPABASE_NOT_CONFIGURED") {
+      return res.status(503).json({
+        success: false,
+        code: "SERVICE_UNAVAILABLE",
+        message:
+          "Service is temporarily unavailable because the database connection is not ready. Please try again shortly.",
+      });
+    }
+    const exposeMessage = !env.isProd || status < 500;
     return res.status(status).json({
       success: false,
       code: err.code || "SERVER_ERROR",
-      message: exposeMessage ? err.message : "Internal server error.",
+      message: exposeMessage ? err.message : "Something went wrong on the server. Please try again.",
     });
   });
 
