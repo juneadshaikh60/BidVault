@@ -31,6 +31,8 @@ loadEnvWithoutPlaceholders(path.join(rootDir, ".env"));
 loadEnvWithoutPlaceholders(path.join(rootDir, "backend", ".env"));
 
 const isVercel = process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+const isProd = process.env.NODE_ENV === "production" || isVercel;
+
 const supabaseUrl =
   process.env.SUPABASE_URL ||
   process.env.NEXT_PUBLIC_SUPABASE_URL ||
@@ -38,9 +40,11 @@ const supabaseUrl =
   "";
 const serviceKey =
   process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "";
-const derivedSecret = serviceKey
-  ? crypto.createHmac("sha256", "bidvault-session-fallback").update(serviceKey).digest("hex")
-  : crypto.randomBytes(32).toString("hex");
+
+const rawSessionSecret = process.env.SESSION_SECRET || "";
+const hasExplicitSessionSecret =
+  !isPlaceholder(rawSessionSecret) && rawSessionSecret.length >= 32;
+const devOnlySessionSecret = !isProd ? crypto.randomBytes(32).toString("hex") : "";
 
 const origins = [
   process.env.FRONTEND_URL,
@@ -59,7 +63,7 @@ export const env = {
   port: Number(process.env.PORT || 5000),
   nodeEnv: process.env.NODE_ENV || (isVercel ? "production" : "development"),
   isVercel,
-  isProd: process.env.NODE_ENV === "production" || isVercel,
+  isProd,
   frontendUrl: origins.join(","),
   allowedOrigins: [...new Set(origins)],
   supabaseUrl,
@@ -69,9 +73,8 @@ export const env = {
     process.env.SUPABASE_ANON_KEY ||
     "",
   supabaseServiceRoleKey: serviceKey,
-  sessionSecret: !isPlaceholder(process.env.SESSION_SECRET)
-    ? process.env.SESSION_SECRET
-    : derivedSecret,
+  sessionSecret: hasExplicitSessionSecret ? rawSessionSecret : devOnlySessionSecret,
+  hasExplicitSessionSecret,
   sessionTtlSeconds: Number(process.env.SESSION_TTL_SECONDS || 60 * 60 * 24 * 7),
 };
 
@@ -81,4 +84,15 @@ export function hasValidSupabaseConfig() {
       env.supabaseServiceRoleKey &&
       !isPlaceholder(env.supabaseServiceRoleKey)
   );
+}
+
+export function hasValidSessionSecret() {
+  if (env.isProd) {
+    return env.hasExplicitSessionSecret;
+  }
+  return Boolean(env.sessionSecret);
+}
+
+export function hasValidBackendConfig() {
+  return hasValidSupabaseConfig() && hasValidSessionSecret();
 }

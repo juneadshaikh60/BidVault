@@ -1,12 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
-import { env, hasValidSupabaseConfig } from "./env.mjs";
+import { env, hasValidBackendConfig } from "./env.mjs";
 
 let client = null;
 
 export function getSupabaseAdmin() {
-  if (!hasValidSupabaseConfig()) {
+  if (!hasValidBackendConfig()) {
     const err = new Error(
-      "Supabase backend configuration is incomplete. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in your environment variables."
+      "Backend configuration is incomplete. Set SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and SESSION_SECRET in your environment variables."
     );
     err.statusCode = 503;
     err.code = "SUPABASE_NOT_CONFIGURED";

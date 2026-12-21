@@ -5,7 +5,7 @@ import cookieParser from "cookie-parser";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
-import { env, hasValidSupabaseConfig } from "./config/env.mjs";
+import { env, hasValidBackendConfig, hasValidSessionSecret } from "./config/env.mjs";
 import { getSupabaseAdmin } from "./config/supabase.mjs";
 import { attachSession, requireAuth } from "./middleware/auth.mjs";
 import { realtimeBroker } from "./realtime/broker.mjs";
@@ -55,14 +55,15 @@ export function createApp() {
 
   // Health check
   app.get("/api/health", async (_req, res) => {
-    if (!hasValidSupabaseConfig()) {
+    if (!hasValidBackendConfig()) {
       return res.status(503).json({
         success: false,
         configured: false,
         hasUrl: Boolean(env.supabaseUrl),
         hasServiceKey: Boolean(env.supabaseServiceRoleKey),
+        hasSessionSecret: hasValidSessionSecret(),
         message:
-          "Supabase is not configured yet. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in your environment variables.",
+          "Backend is not configured yet. Set SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and SESSION_SECRET in your environment variables.",
       });
     }
 

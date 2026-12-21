@@ -1,16 +1,17 @@
 import { createApp } from "./app.mjs";
-import { env, hasValidSupabaseConfig } from "./config/env.mjs";
+import { env, hasValidBackendConfig, hasValidSupabaseConfig } from "./config/env.mjs";
 import { realtimeBroker } from "./realtime/broker.mjs";
 
 const app = createApp();
 
 const server = app.listen(env.port, () => {
   console.log(`BidVault 2.0 backend running at http://localhost:${env.port}`);
-  if (!hasValidSupabaseConfig()) {
+  if (!hasValidBackendConfig()) {
     console.warn(
-      "Warning: SUPABASE_SERVICE_ROLE_KEY is not set in .env. Set it before serving Supabase requests."
+      "Warning: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, or production SESSION_SECRET is not set. Configure .env before serving requests."
     );
-  } else {
+  }
+  if (hasValidSupabaseConfig()) {
     realtimeBroker.start();
   }
 });
