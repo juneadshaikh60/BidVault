@@ -52,7 +52,7 @@ flowchart TD
    ```bash
    npm install
    ```
-2. **Configure environment** (`backend/.env` from `.env.example`):
+2. **Configure environment** (`.env` from `.env.example`):
    - Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET`, `FRONTEND_URL`.
 3. **Run backend & frontend**:
    ```bash

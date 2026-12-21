@@ -8,7 +8,7 @@ const server = app.listen(env.port, () => {
   console.log(`BidVault 2.0 backend running at http://localhost:${env.port}`);
   if (!hasValidSupabaseConfig()) {
     console.warn(
-      "Warning: SUPABASE_SERVICE_ROLE_KEY is not set in backend/.env. Set it before serving Supabase requests."
+      "Warning: SUPABASE_SERVICE_ROLE_KEY is not set in .env. Set it before serving Supabase requests."
     );
   } else {
     realtimeBroker.start();
